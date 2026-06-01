@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: videodownloader-api
+    runtime: python
+    buildCommand: "pip install"
+    startCommand: "python app.py"
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.0
