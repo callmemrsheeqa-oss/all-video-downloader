@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Download Options</title>
+  <link rel="stylesheet" href="secondpage.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet"/>
+  <style>
+    /* ── Status box ── */
+    .status-box {
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+      background: #f0f9ff;
+      border: 1.5px solid #bae6fd;
+      border-radius: 10px;
+      padding: 12px 16px;
+      margin-bottom: 16px;
+      font-size: 0.88rem;
+      font-weight: 700;
+      color: #0369a1;
+    }
+    .status-box.visible  { display: flex; }
+    .status-box.error    { background:#fef2f2; border-color:#fca5a5; color:#dc2626; }
+    .status-box.success  { background:#f0fdf4; border-color:#86efac; color:#15803d; }
+
+    .status-top {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Spinner */
+    .spinner {
+      width: 16px; height: 16px; flex-shrink: 0;
+      border: 2.5px solid #bae6fd;
+      border-top-color: #0369a1;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Progress bar */
+    .progress-wrap {
+      width: 100%;
+      background: #e0f2fe;
+      border-radius: 999px;
+      height: 8px;
+      overflow: hidden;
+      display: none;
+    }
+    .progress-wrap.visible { display: block; }
+    .progress-bar {
+      height: 100%;
+      background: #0ea5e9;
+      border-radius: 999px;
+      width: 0%;
+      transition: width 0.3s ease;
+    }
+
+    /* Speed / ETA row */
+    .progress-meta {
+      display: none;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: #0369a1;
+      gap: 14px;
+    }
+    .progress-meta.visible { display: flex; }
+
+    /* Video info strip */
+    .video-info {
+      display: none;
+      gap: 12px;
+      align-items: center;
+      background: #f8fafc;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin-bottom: 20px;
+    }
+    .video-info.visible { display: flex; }
+    .video-info img {
+      width: 72px; height: 46px;
+      object-fit: cover; border-radius: 6px; flex-shrink: 0;
+    }
+    .video-title {
+      font-size: 0.85rem; font-weight: 800; color: #111827;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .video-meta { font-size: 0.75rem; color: #6b7280; font-weight: 600; }
+  </style>
+</head>
+<body>
+
+  <div class="outer-card">
+    <div class="header-section">
+      <h1 class="main-title">Choose respective option</h1>
+    </div>
+
+    <div class="body-section">
+
+      <!-- Video info -->
+      <div class="video-info" id="videoInfo">
+        <img id="videoThumb" src="" alt="thumb"/>
+        <div style="overflow:hidden;">
+          <div class="video-title" id="videoTitle"></div>
+          <div class="video-meta"  id="videoMeta"></div>
+        </div>
+      </div>
+
+      <!-- Status box -->
+      <div class="status-box" id="statusBox">
+        <div class="status-top">
+          <div class="spinner" id="spinner"></div>
+          <span id="statusText">Fetching video info…</span>
+        </div>
+        <!-- Progress bar (shown during download) -->
+        <div class="progress-wrap" id="progressWrap">
+          <div class="progress-bar" id="progressBar"></div>
+        </div>
+        <!-- Speed + ETA -->
+        <div class="progress-meta" id="progressMeta">
+          <span id="metaSpeed"></span>
+          <span id="metaEta"></span>
+        </div>
+      </div>
+
+      <h2 class="step-title">Choose Download Type</h2>
+
+      <div class="options">
+        <label class="option-row">
+          <input type="radio" name="dtype" value="av" class="radio-input" id="opt-av">
+          <span class="option-text">Video + Audio (Merge Video and Audio)</span>
+        </label>
+        <label class="option-row">
+          <input type="radio" name="dtype" value="vo" class="radio-input" id="opt-vo">
+          <span class="option-text">Only Video (No Sound)</span>
+        </label>
+        <label class="option-row">
+          <input type="radio" name="dtype" value="ao" class="radio-input" id="opt-ao">
+          <span class="option-text">Only Audio (e.g., MP3)</span>
+        </label>
+      </div>
+
+      <!-- Quality -->
+      <div class="quality-section" id="qualitySection" style="display:none;">
+        <label class="quality-label" id="qualityLabel">Quality</label>
+        <div class="select-wrapper">
+          <select class="quality-select" id="qualitySelect"></select>
+          <span class="select-arrow">›</span>
+        </div>
+      </div>
+
+      <button class="download-btn" id="downloadBtn" disabled>Select an option above</button>
+    </div>
+  </div>
+
+  <script>
+    // ── Config ─────────────────────────────────────────────────────────
+    if (!sessionStorage.getItem('videoLink')) { window.location.href = 'index.html'; }
+    const BACKEND = 'https://all-video-downloader.onrender.com';
+
+    const VIDEO_QUALITIES = [
+      { label: '4320p (8K)',      value: '4320p' },
+      { label: '2160p (4K)',      value: '2160p' },
+      { label: '1440p (2K)',      value: '1440p' },
+      { label: '1080p (Full HD)', value: '1080p' },
+      { label: '720p (HD)',       value: '720p'  },
+      { label: '480p (SD)',       value: '480p'  },
+      { label: '360p',            value: '360p'  },
+      { label: '240p',            value: '240p'  },
+      { label: '144p',            value: '144p'  },
+    ];
+    const AUDIO_QUALITIES = [
+      { label: '320 kbps (Best)', value: '320' },
+      { label: '256 kbps',        value: '256' },
+      { label: '192 kbps',        value: '192' },
+      { label: '128 kbps',        value: '128' },
+      { label: '96 kbps',         value: '96'  },
+      { label: '64 kbps',         value: '64'  },
+      { label: '48 kbps',         value: '48'  },
+    ];
+
+    // ── DOM ────────────────────────────────────────────────────────────
+    const $ = id => document.getElementById(id);
+    const qualitySection = $('qualitySection');
+    const qualityLabel   = $('qualityLabel');
+    const qualitySelect  = $('qualitySelect');
+    const downloadBtn    = $('downloadBtn');
+    const radios         = document.querySelectorAll('input[name="dtype"]');
+    const statusBox      = $('statusBox');
+    const statusText     = $('statusText');
+    const spinner        = $('spinner');
+    const progressWrap   = $('progressWrap');
+    const progressBar    = $('progressBar');
+    const progressMeta   = $('progressMeta');
+    const metaSpeed      = $('metaSpeed');
+    const metaEta        = $('metaEta');
+    const videoInfo      = $('videoInfo');
+    const videoThumb     = $('videoThumb');
+    const videoTitle     = $('videoTitle');
+    const videoMeta      = $('videoMeta');
+
+    // ── Status helpers ─────────────────────────────────────────────────
+    function showStatus(msg, type = 'info') {
+      statusBox.className = 'status-box visible' + (type !== 'info' ? ' ' + type : '');
+      statusText.textContent = msg;
+      spinner.style.display = type === 'info' ? 'block' : 'none';
+    }
+    function hideStatus() { statusBox.classList.remove('visible'); }
+
+    function showProgress(percent, speed, eta) {
+      // percent comes as "45.3%" or "45.3" — normalise
+      const num = parseFloat(percent);
+      if (!isNaN(num)) {
+        progressBar.style.width = Math.min(num, 100) + '%';
+        statusText.textContent  = `Downloading… ${num.toFixed(1)}%`;
+      } else {
+        statusText.textContent  = 'Downloading…';
+      }
+      progressWrap.classList.add('visible');
+      if (speed && speed !== '?' && !speed.includes('N/A')) {
+        metaSpeed.textContent = '⚡ ' + speed;
+        progressMeta.classList.add('visible');
+      }
+      if (eta && eta !== '?' && !eta.includes('N/A')) {
+        metaEta.textContent = '⏱ ETA ' + eta;
+        progressMeta.classList.add('visible');
+      }
+    }
+
+    function resetProgress() {
+      progressBar.style.width = '0%';
+      progressWrap.classList.remove('visible');
+      progressMeta.classList.remove('visible');
+      metaSpeed.textContent = '';
+      metaEta.textContent   = '';
+    }
+
+    function fmtDuration(s) {
+      if (!s) return '';
+      return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
+    }
+
+    function populateSelect(opts) {
+      qualitySelect.innerHTML = '';
+      opts.forEach(o => {
+        const el = document.createElement('option');
+        el.value = o.value; el.textContent = o.label;
+        qualitySelect.appendChild(el);
+      });
+    }
+
+    // ── Load video info on page open ───────────────────────────────────
+    const videoUrl = sessionStorage.getItem('videoLink') || '';
+
+    if (videoUrl) {
+      showStatus('Fetching video info…');
+      fetch(`${BACKEND}/info?url=${encodeURIComponent(videoUrl)}`)
+        .then(r => r.json())
+        .then(d => {
+          if (d.error) { showStatus('⚠️ ' + d.error, 'error'); return; }
+          hideStatus();
+          videoTitle.textContent = d.title || 'Unknown';
+          videoMeta.textContent  = [d.uploader, fmtDuration(d.duration)].filter(Boolean).join(' · ');
+          if (d.thumbnail) { videoThumb.src = d.thumbnail; videoInfo.classList.add('visible'); }
+        })
+        .catch(() => showStatus('⚠️ Could not reach backend. Is it running?', 'error'));
+    } else {
+      showStatus('⚠️ No video URL found. Go back and paste a link.', 'error');
+    }
+
+    // ── Radio change ───────────────────────────────────────────────────
+    radios.forEach(r => r.addEventListener('change', function () {
+      const val = this.value;
+      qualitySection.style.display = 'block';
+      downloadBtn.disabled = false;
+      if (val === 'ao') {
+        qualityLabel.textContent = 'Audio Quality';
+        populateSelect(AUDIO_QUALITIES);
+        downloadBtn.textContent = 'Start Downloading (Audio / MP3)';
+      } else {
+        qualityLabel.textContent = 'Video Quality';
+        populateSelect(VIDEO_QUALITIES);
+        downloadBtn.textContent = val === 'vo'
+          ? 'Start Downloading (Video Only)'
+          : 'Start Downloading (Video + Audio)';
+      }
+      qualitySection.classList.remove('fade-in');
+      void qualitySection.offsetWidth;
+      qualitySection.classList.add('fade-in');
+    }));
+
+    // ── Download ───────────────────────────────────────────────────────
+    downloadBtn.addEventListener('click', async function () {
+      if (this.disabled || !videoUrl) return;
+
+      const dtype   = document.querySelector('input[name="dtype"]:checked')?.value;
+      const quality = qualitySelect.value;
+      if (!dtype) { showStatus('⚠️ Please select a download type.', 'error'); return; }
+
+      downloadBtn.disabled = true;
+      resetProgress();
+      showStatus('Connecting to server…');
+
+      try {
+        // POST the job — backend streams SSE back
+        const resp = await fetch(`${BACKEND}/download`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: videoUrl, dtype, quality }),
+        });
+
+        if (!resp.ok) {
+          const err = await resp.json().catch(() => ({}));
+          showStatus('⚠️ ' + (err.error || 'Server error'), 'error');
+          downloadBtn.disabled = false;
+          return;
+        }
+
+        // Read the SSE stream line-by-line
+        const reader  = resp.body.getReader();
+        const decoder = new TextDecoder();
+        let   buffer  = '';
+        let   fileId  = null;
+        let   filename = 'download';
+
+        outer: while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+
+          // SSE lines are separated by \n\n
+          const parts = buffer.split('\n\n');
+          buffer = parts.pop();   // incomplete tail
+
+          for (const part of parts) {
+            const line = part.trim();
+            if (!line.startsWith('data:')) continue;
+            let evt;
+            try { evt = JSON.parse(line.slice(5).trim()); } catch { continue; }
+
+            if (evt.type === 'progress') {
+              showProgress(evt.percent, evt.speed, evt.eta);
+
+            } else if (evt.type === 'processing') {
+              progressBar.style.width = '100%';
+              progressMeta.classList.remove('visible');
+              statusText.textContent = '⚙️ Processing / merging file…';
+
+            } else if (evt.type === 'done') {
+              fileId   = evt.file_id;
+              filename = evt.filename;
+              break outer;
+
+            } else if (evt.type === 'error') {
+              showStatus('⚠️ ' + evt.message, 'error');
+              downloadBtn.disabled = false;
+              break outer;
+            }
+          }
+        }
+
+        if (!fileId) {
+          downloadBtn.disabled = false;
+          return;
+        }
+
+        // Trigger the actual file download by navigating to /file/<id>
+        statusText.textContent = '✅ Download ready — saving file…';
+        spinner.style.display  = 'none';
+        progressBar.style.width = '100%';
+
+        const a = document.createElement('a');
+        a.href     = `${BACKEND}/file/${fileId}`;
+        a.download = filename;   // ← exact original name
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+
+        showStatus(`✅ Saved as: ${filename}`, 'success');
+
+      } catch (e) {
+        showStatus('⚠️ Network error — is the backend running?', 'error');
+      }
+
+      downloadBtn.disabled = false;
+    });
+  </script>
+
+</body>
+</html>

@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Video Downloader</title>
+  <link rel="stylesheet" href="index.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet"/>
+</head>
+<body>
+
+  <div class="card">
+    <h1 class="step-title">Enter Video Link</h1>
+
+    <div class="input-row" id="inputRow">
+      <span class="link-icon">🔗</span>
+      <input
+        type="text"
+        class="link-input"
+        placeholder="Paste Link Here"
+        id="videoLink"
+        autocomplete="off"
+        spellcheck="false"
+      />
+      <button class="fetch-btn" id="okBtn">Press Ok</button>
+    </div>
+
+    <!-- Error message — shown only for invalid links -->
+    <div class="error-msg" id="errorMsg">
+      ⚠️ This is an invalid link. Please paste a correct one!
+    </div>
+
+    <div class="features-grid">
+      <div class="feature-card">
+        <div class="feature-icon">
+          <svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M6 28L18 8L30 28H6Z" stroke="#1a56db" stroke-width="2.2" fill="none"/>
+            <line x1="6" y1="28" x2="30" y2="8" stroke="#1a56db" stroke-width="2.2"/>
+          </svg>
+        </div>
+        <span class="feature-label">Without Watermark</span>
+      </div>
+
+      <div class="feature-card">
+        <div class="feature-icon">
+          <svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect x="4" y="8" width="28" height="20" rx="3" stroke="#1a56db" stroke-width="2.2" fill="none"/>
+            <text x="18" y="23" text-anchor="middle" font-size="11" font-weight="800" fill="#1a56db" font-family="Nunito,sans-serif">HD</text>
+          </svg>
+        </div>
+        <span class="feature-label">High Quality</span>
+      </div>
+
+      <div class="feature-card">
+        <div class="feature-icon">
+          <svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="18" cy="18" r="13" stroke="#1a56db" stroke-width="2.2" fill="none"/>
+            <polyline points="18,10 18,18 23,18" stroke="#1a56db" stroke-width="2.2" stroke-linecap="round"/>
+            <line x1="24" y1="24" x2="30" y2="24" stroke="#1a56db" stroke-width="2.2" stroke-linecap="round"/>
+            <line x1="27" y1="21" x2="27" y2="27" stroke="#1a56db" stroke-width="2.2" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <span class="feature-label">Fast Download</span>
+      </div>
+
+      <div class="feature-card">
+        <div class="feature-icon">
+          <svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="28" cy="10" r="4" stroke="#1a56db" stroke-width="2.2" fill="none"/>
+            <circle cx="28" cy="26" r="4" stroke="#1a56db" stroke-width="2.2" fill="none"/>
+            <circle cx="8"  cy="18" r="4" stroke="#1a56db" stroke-width="2.2" fill="none"/>
+            <line x1="12" y1="16" x2="24" y2="12" stroke="#1a56db" stroke-width="2.2"/>
+            <line x1="12" y1="20" x2="24" y2="24" stroke="#1a56db" stroke-width="2.2"/>
+          </svg>
+        </div>
+        <span class="feature-label">Easily Shareable</span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ─────────────────────────────────────────────────────────────────
+    //  SUPPORTED DOMAINS  (yt-dlp compatible — add more here any time)
+    // ─────────────────────────────────────────────────────────────────
+    const SUPPORTED_DOMAINS = [
+      'youtube.com', 'youtu.be', 'm.youtube.com',
+      'facebook.com', 'fb.watch', 'fb.com', 'm.facebook.com',
+      'instagram.com',
+      'tiktok.com', 'vm.tiktok.com',
+      'snapchat.com', 'story.snapchat.com',
+      'twitter.com', 'x.com', 't.co',
+      'vimeo.com',
+      'dailymotion.com', 'dai.ly',
+      'twitch.tv', 'clips.twitch.tv',
+      'soundcloud.com',
+      'reddit.com', 'v.redd.it',
+      'pinterest.com', 'pin.it',
+      'linkedin.com',
+      'bilibili.com', 'b23.tv',
+      'rumble.com',
+      'odysee.com',
+      'ok.ru',
+      'vk.com',
+      'streamable.com',
+      'streamja.com',
+      'mixcloud.com',
+      'bandcamp.com',
+      'ted.com',
+      'tumblr.com',
+      'xvideos.com',
+      'porn.com',
+      'xhamster.com',
+      'niconico.jp', 'nicovideo.jp',
+    ];
+
+    function isValidUrl(raw) {
+      // Must start with http:// or https://
+      let url;
+      try {
+        url = new URL(raw.trim());
+      } catch (_) {
+        return false;
+      }
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+
+      const host = url.hostname.replace(/^www\./, '').toLowerCase();
+      return SUPPORTED_DOMAINS.some(d => host === d || host.endsWith('.' + d));
+    }
+
+    const okBtn    = document.getElementById('okBtn');
+    const input    = document.getElementById('videoLink');
+    const errorMsg = document.getElementById('errorMsg');
+    const inputRow = document.getElementById('inputRow');
+
+    function clearError() {
+      errorMsg.classList.remove('visible');
+      inputRow.classList.remove('error-border');
+    }
+
+    input.addEventListener('input', clearError);
+
+    okBtn.addEventListener('click', function () {
+      const val = input.value.trim();
+
+      if (!val) {
+        // Empty — just shake gently
+        inputRow.classList.add('shake');
+        inputRow.addEventListener('animationend', () => inputRow.classList.remove('shake'), { once: true });
+        return;
+      }
+
+      if (!isValidUrl(val)) {
+        errorMsg.classList.add('visible');
+        inputRow.classList.add('error-border');
+        inputRow.classList.add('shake');
+        inputRow.addEventListener('animationend', () => inputRow.classList.remove('shake'), { once: true });
+        return;
+      }
+
+      // Valid — save link and navigate
+      sessionStorage.setItem('videoLink', val);
+      window.location.href = 'secondpage.html';
+    });
+
+    // Also allow Enter key
+    input.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') okBtn.click();
+    });
+  </script>
+
+</body>
+</html>

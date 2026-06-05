@@ -1,0 +1,249 @@
+/* =============================================
+   BACKGROUND
+   ============================================= */
+body {
+  background-image: url('bgwallpaper.jpg');
+  background-size: cover;
+  background-position: center;
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: 'Nunito', sans-serif;
+  padding: 16px;
+  box-sizing: border-box;
+}
+
+/* Outer card */
+.outer-card {
+  background: #ffffff;
+  border-radius: 18px;
+  width: 100%;
+  max-width: 500px;
+  box-shadow: 0 4px 32px rgba(0,0,0,0.08);
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+/* Top header band */
+.header-section {
+  padding: 28px 32px 24px;
+  border-bottom: 1.5px solid #e5e7eb;
+  text-align: center;
+}
+
+.main-title {
+  font-size: 1.55rem;
+  font-weight: 800;
+  color: #111827;
+  margin: 0;
+  line-height: 1.35;
+}
+
+/* Body section */
+.body-section {
+  padding: 28px 32px 30px;
+}
+
+.step-title {
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: #111827;
+  margin: 0 0 20px;
+}
+
+/* Radio options */
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.option-row {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  padding: 6px 4px;
+  border-radius: 8px;
+  transition: background 0.15s;
+}
+
+.option-row:hover {
+  background: #f0f4ff;
+}
+
+.radio-input {
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+  margin-right: 12px;
+  cursor: pointer;
+  accent-color: #1a56db;
+}
+
+.option-text {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: #374151;
+  line-height: 1.4;
+}
+
+/* Quality dropdown — hidden until radio chosen */
+.quality-section {
+  margin-bottom: 24px;
+  overflow: hidden;
+}
+
+/* Fade-in animation */
+@keyframes fadeSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.quality-section.fade-in {
+  animation: fadeSlideIn 0.25s ease forwards;
+}
+
+.quality-label {
+  display: block;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #374151;
+  margin-bottom: 8px;
+}
+
+.select-wrapper {
+  position: relative;
+}
+
+.quality-select {
+  width: 100%;
+  padding: 13px 44px 13px 16px;
+  border: 1.5px solid #d1d5db;
+  border-radius: 10px;
+  font-size: 0.97rem;
+  font-family: 'Nunito', sans-serif;
+  font-weight: 600;
+  color: #374151;
+  background: #ffffff;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+  outline: none;
+  transition: border-color 0.15s;
+  box-sizing: border-box;
+}
+
+.quality-select:focus {
+  border-color: #1a56db;
+}
+
+.select-arrow {
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 1.4rem;
+  color: #6b7280;
+  pointer-events: none;
+  line-height: 1;
+}
+
+/* Download button */
+.download-btn {
+  width: 100%;
+  padding: 15px;
+  background: #1e3a6e;
+  color: #ffffff;
+  border: none;
+  border-radius: 10px;
+  font-size: 1rem;
+  font-weight: 700;
+  font-family: 'Nunito', sans-serif;
+  cursor: pointer;
+  transition: background 0.18s, opacity 0.18s;
+  letter-spacing: 0.01em;
+}
+
+.download-btn:hover:not(:disabled) {
+  background: #1a3260;
+}
+
+.download-btn:disabled {
+  background: #9ca3af;
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+/* Responsive — tablet */
+@media (max-width: 600px) {
+  .header-section {
+    padding: 22px 20px 18px;
+  }
+  .body-section {
+    padding: 22px 20px 24px;
+  }
+  .main-title {
+    font-size: 1.3rem;
+  }
+  .step-title {
+    font-size: 1.1rem;
+  }
+}
+
+/* Responsive — small phones */
+@media (max-width: 380px) {
+  body {
+    padding: 10px;
+    align-items: flex-start;
+    padding-top: 20px;
+  }
+  .outer-card {
+    border-radius: 14px;
+  }
+  .header-section {
+    padding: 18px 14px 14px;
+  }
+  .body-section {
+    padding: 18px 14px 20px;
+  }
+  .main-title {
+    font-size: 1.15rem;
+  }
+  .step-title {
+    font-size: 1rem;
+    margin-bottom: 14px;
+  }
+  .option-text {
+    font-size: 0.85rem;
+  }
+  .radio-input {
+    width: 16px;
+    height: 16px;
+    min-width: 16px;
+    margin-right: 10px;
+  }
+  .quality-select {
+    font-size: 0.88rem;
+    padding: 11px 36px 11px 12px;
+  }
+  .download-btn {
+    padding: 13px;
+    font-size: 0.9rem;
+  }
+}
+
+/* Very wide screens — center nicely */
+@media (min-width: 900px) {
+  .outer-card {
+    max-width: 480px;
+  }
+}

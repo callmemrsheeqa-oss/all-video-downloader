@@ -2,6 +2,7 @@ services:
   - type: web
     name: all-video-downloader
     runtime: python
+    plan: free
     buildCommand: "./build.sh"
     startCommand: "python app.py"
     envVars:
