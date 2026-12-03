@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
-# exit on error
-set -o errexit
-
-apt-get update
-
-apt-get install -y ffmpeg
-
-pip install -r requirements.txt
+set -eu
+python -m pip install -r requirements.txt
+if ! command -v ffmpeg >/dev/null; then
+  mkdir -p .bin
+  ln -sf "$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" .bin/ffmpeg
+fi

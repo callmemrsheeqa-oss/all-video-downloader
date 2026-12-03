@@ -82,38 +82,11 @@
     // ─────────────────────────────────────────────────────────────────
     //  SUPPORTED DOMAINS  (yt-dlp compatible — add more here any time)
     // ─────────────────────────────────────────────────────────────────
-    const SUPPORTED_DOMAINS = [
-      'youtube.com', 'youtu.be', 'm.youtube.com',
-      'facebook.com', 'fb.watch', 'fb.com', 'm.facebook.com',
-      'instagram.com',
-      'tiktok.com', 'vm.tiktok.com',
-      'snapchat.com', 'story.snapchat.com',
-      'twitter.com', 'x.com', 't.co',
-      'vimeo.com',
-      'dailymotion.com', 'dai.ly',
-      'twitch.tv', 'clips.twitch.tv',
-      'soundcloud.com',
-      'reddit.com', 'v.redd.it',
-      'pinterest.com', 'pin.it',
-      'linkedin.com',
-      'bilibili.com', 'b23.tv',
-      'rumble.com',
-      'odysee.com',
-      'ok.ru',
-      'vk.com',
-      'streamable.com',
-      'streamja.com',
-      'mixcloud.com',
-      'bandcamp.com',
-      'ted.com',
-      'tumblr.com',
-      'xvideos.com',
-      'porn.com',
-      'xhamster.com',
-      'niconico.jp', 'nicovideo.jp',
-    ];
 
-    function isValidUrl(raw) {
+
+    const platforms = fetch("platforms.json").then(r => r.json()).catch(() => null);
+
+    function isValidUrl(raw, domains) {
       // Must start with http:// or https://
       let url;
       try {
@@ -124,7 +97,7 @@
       if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
 
       const host = url.hostname.replace(/^www\./, '').toLowerCase();
-      return SUPPORTED_DOMAINS.some(d => host === d || host.endsWith('.' + d));
+      return domains.some(d => host === d || host.endsWith('.' + d));
     }
 
     const okBtn    = document.getElementById('okBtn');
@@ -139,7 +112,7 @@
 
     input.addEventListener('input', clearError);
 
-    okBtn.addEventListener('click', function () {
+    okBtn.addEventListener('click', async function () {
       const val = input.value.trim();
 
       if (!val) {
@@ -149,7 +122,9 @@
         return;
       }
 
-      if (!isValidUrl(val)) {
+      const domains = await platforms;
+      if (!domains) { errorMsg.textContent = 'Could not load supported sites. Refresh and try again.'; errorMsg.classList.add('visible'); return; }
+      if (!isValidUrl(val, domains)) {
         errorMsg.classList.add('visible');
         inputRow.classList.add('error-border');
         inputRow.classList.add('shake');

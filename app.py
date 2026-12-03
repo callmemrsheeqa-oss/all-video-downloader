@@ -1,214 +1,176 @@
-import os
-import uuid
-import threading
-import time
 import json
-import re
-import queue
+import os
+from pathlib import Path
+from queue import Empty, Queue
+import shutil
+import subprocess
+import tempfile
+import threading
+from urllib.parse import urlsplit
+import uuid
 
-import imageio_ffmpeg
-from flask import Flask, request, jsonify, send_file, Response, stream_with_context
+from flask import Flask, Response, abort, jsonify, request, send_file
 from flask_cors import CORS
 import yt_dlp
 
-# ── ffmpeg path for yt-dlp (installed via imageio) ────────────────────────
-os.environ["FFMPEG_BINARY"] = imageio_ffmpeg.get_ffmpeg_exe()
+app = Flask(__name__, static_folder=None)
+CORS(app, origins=["https://callmemrsheeqa-oss.github.io"])
+ROOT = Path(__file__).resolve().parent
+PLATFORMS = json.loads((ROOT / "platforms.json").read_text())
+ASSETS = {"index.html", "secondpage.html", "index.css", "secondpage.css",
+          "bgwallpaper.jpg", "platforms.json"}
+DOWNLOADS = Path(tempfile.mkdtemp(prefix="video-downloads-"))
+FFMPEG = shutil.which("ffmpeg") or str(ROOT / ".bin" / "ffmpeg")
+QUALITIES = {"av": "144p 240p 360p 480p 720p 1080p 1440p 2160p 4320p".split(),
+             "ao": "48 64 96 128 192 256 320".split()}
+QUALITIES["vo"] = QUALITIES["av"]
 
-# ── Port from environment (Render sets this automatically) ────────────────
-port = int(os.environ.get('PORT', 5000))
 
-app = Flask(__name__)
-CORS(app)
+@app.get("/")
+@app.get("/<name>")
+def page(name="index.html"):
+    if name not in ASSETS:
+        abort(404)
+    return send_file(ROOT / name)
 
-DOWNLOAD_DIR = os.path.join('/tmp', 'downloads')
-os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 
-# ── In-memory file registry (job_id → filepath + filename) ────────────────
-FILE_REGISTRY = {}
-
-# ── Clean a string so it's safe as a filename ─────────────────────────────
-def safe_filename(name):
-    name = re.sub(r'[\\/*?:"<>|]', '', name)
-    name = name.strip().strip('.')
-    return name[:180] if name else 'download'
-
-# ── Delete file after delay ────────────────────────────────────────────────
-def delete_after_delay(path, delay=300):
-    def _del():
-        time.sleep(delay)
-        try:
-            os.remove(path)
-        except Exception:
-            pass
-    threading.Thread(target=_del, daemon=True).start()
-
-# ── Build yt-dlp options ───────────────────────────────────────────────────
-def build_ydl_opts(dtype, quality, out_path, progress_hook=None):
-    outtmpl = os.path.join(out_path, '%(title)s.%(ext)s')
-    hooks   = [progress_hook] if progress_hook else []
-
-    def height(q):
-        return q.replace('p', '')
-
-    if dtype == 'ao':
-        return {
-            'format': 'bestaudio/best',
-            'outtmpl': outtmpl,
-            'postprocessors': [{
-                'key': 'FFmpegExtractAudio',
-                'preferredcodec': 'mp3',
-                'preferredquality': quality,
-            }],
-            'progress_hooks': hooks,
-            'quiet': True,
-            'no_warnings': True,
-        }
-    elif dtype == 'vo':
-        h = height(quality)
-        return {
-            'format': f'bestvideo[height<={h}][ext=mp4]/bestvideo[height<={h}]/bestvideo',
-            'outtmpl': outtmpl,
-            'progress_hooks': hooks,
-            'quiet': True,
-            'no_warnings': True,
-        }
-    else:  # av — video + audio merged
-        h = height(quality)
-        return {
-            'format': (
-                f'bestvideo[height<={h}][ext=mp4]+bestaudio[ext=m4a]/'
-                f'bestvideo[height<={h}]+bestaudio/best[height<={h}]/best'
-            ),
-            'outtmpl': outtmpl,
-            'merge_output_format': 'mp4',
-            'progress_hooks': hooks,
-            'quiet': True,
-            'no_warnings': True,
-        }
-
-# ══════════════════════════════════════════════════════════════════════════
-#  GET /info  — fetch video metadata
-# ══════════════════════════════════════════════════════════════════════════
-@app.route('/info', methods=['GET'])
-def get_info():
-    url = request.args.get('url', '').strip()
-    if not url:
-        return jsonify({'error': 'No URL provided'}), 400
+def supported(url):
     try:
-        opts = {'quiet': True, 'no_warnings': True, 'skip_download': True}
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(url, download=False)
-        return jsonify({
-            'title':     info.get('title', 'Unknown'),
-            'thumbnail': info.get('thumbnail', ''),
-            'duration':  info.get('duration', 0),
-            'uploader':  info.get('uploader', ''),
-        })
-    except Exception as e:
-        return jsonify({'error': str(e)}), 400
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+        return (parts.scheme in ("http", "https") and parts.username is None
+                and parts.port in (None, 80, 443)
+                and any(host == d or host.endswith("." + d) for d in PLATFORMS))
+    except (ValueError, TypeError):
+        return False
 
-# ══════════════════════════════════════════════════════════════════════════
-#  POST /download  — stream SSE progress, then register file for download
-# ══════════════════════════════════════════════════════════════════════════
-@app.route('/download', methods=['POST'])
+
+def options():
+    return {"quiet": True, "noprogress": True, "noplaylist": True,
+            "socket_timeout": 25, "playlistend": 1,
+            "ffmpeg_location": FFMPEG,
+            "js_runtimes": {"node": {}, "deno": {}}}
+
+
+def single_video(info):
+    if not info or info.get("_type") in ("playlist", "multi_video"):
+        raise ValueError("Paste a link to one video.")
+    if info.get("is_live"):
+        raise ValueError("Choose a finished video instead of a live stream.")
+
+
+@app.get("/info")
+def info():
+    url = request.args.get("url", "").strip()
+    if not supported(url):
+        return jsonify(error="Enter a video URL from a supported site."), 400
+    try:
+        with yt_dlp.YoutubeDL(options()) as ydl:
+            video = ydl.extract_info(url, download=False)
+            single_video(video)
+        return jsonify({key: video.get(key) for key in
+                        ("title", "thumbnail", "duration", "uploader")})
+    except Exception as exc:
+        return jsonify(error=str(exc)), 400
+
+
+def download_media(url, dtype, quality, folder, progress):
+    opts = options()
+    opts.update(outtmpl=str(folder / "media.%(ext)s"), progress_hooks=[progress])
+    if dtype == "ao":
+        opts.update(format="bestaudio/best", postprocessors=[{
+            "key": "FFmpegExtractAudio", "preferredcodec": "mp3",
+            "preferredquality": quality}])
+    else:
+        cap = f"[height<=?{quality[:-1]}]"
+        if dtype == "vo":
+            opts["format"] = f"bestvideo{cap}[ext=mp4]/bestvideo{cap}/best{cap}"
+        else:
+            opts.update(format=f"bestvideo{cap}[ext=mp4]+bestaudio[ext=m4a]/"
+                               f"bestvideo{cap}+bestaudio/best{cap}",
+                        merge_output_format="mp4")
+
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        video = ydl.extract_info(url, download=False)
+        single_video(video)
+        result = ydl.process_ie_result(video, download=True)
+    media = Path(result["requested_downloads"][0]["filepath"])
+    if dtype == "vo" and result.get("acodec") != "none":
+        silent = folder / ("silent" + media.suffix)
+        subprocess.run([FFMPEG, "-nostdin", "-loglevel", "error", "-i", str(media),
+                        "-map", "0:v:0", "-c:v", "copy", "-an", str(silent)], check=True)
+        media.unlink()
+        media = silent
+    if not media.is_file():
+        raise ValueError("The source did not produce a media file.")
+    title = yt_dlp.utils.sanitize_filename(video.get("title") or "download")[:150]
+    return media.name, title + media.suffix
+
+
+@app.post("/download")
 def download():
-    data    = request.get_json(force=True)
-    url     = data.get('url', '').strip()
-    dtype   = data.get('dtype', 'av')
-    quality = data.get('quality', '1080p')
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="Expected a JSON download request."), 400
+    url, dtype = data.get("url"), data.get("dtype", "av")
+    quality = data.get("quality", "192" if dtype == "ao" else "1080p")
+    if not isinstance(url, str) or not supported(url.strip()):
+        return jsonify(error="Enter a video URL from a supported site."), 400
+    if not isinstance(dtype, str) or quality not in QUALITIES.get(dtype, []):
+        return jsonify(error="Choose a valid download type and quality."), 400
 
-    if not url:
-        return jsonify({'error': 'No URL provided'}), 400
+    job = uuid.uuid4()
+    folder = DOWNLOADS / str(job)
+    folder.mkdir()
+    events = Queue()
 
-    job_id  = str(uuid.uuid4())
-    job_dir = os.path.join(DOWNLOAD_DIR, job_id)
-    os.makedirs(job_dir, exist_ok=True)
+    def progress(item):
+        if item["status"] == "downloading":
+            events.put(dict(type="progress", percent=item.get("_percent_str", "").strip(),
+                            speed=item.get("_speed_str", ""), eta=item.get("_eta_str", "")))
+        elif item["status"] == "finished":
+            events.put(dict(type="processing"))
 
-    def generate():
-        result    = {}
-        error_box = []
-        q         = queue.Queue()
+    def work():
+        try:
+            path, name = download_media(url.strip(), dtype, quality, folder, progress)
+            (folder / "ready.json").write_text(json.dumps([path, name]))
+            timer = threading.Timer(300, shutil.rmtree, args=(folder, True))
+            timer.daemon = True
+            timer.start()
+            events.put(dict(type="done", filename=name, file_id=str(job)))
+        except Exception as exc:
+            shutil.rmtree(folder, ignore_errors=True)
+            events.put(dict(type="error", message=str(exc)))
+        finally:
+            events.put(None)
 
-        def hook_fn(d):
-            if d['status'] == 'downloading':
-                pct = re.sub(r'\x1b\[[0-9;]*m', '', d.get('_percent_str', '?').strip())
-                spd = re.sub(r'\x1b\[[0-9;]*m', '', d.get('_speed_str',   '?').strip())
-                eta = re.sub(r'\x1b\[[0-9;]*m', '', d.get('_eta_str',     '?').strip())
-                q.put(json.dumps({'type': 'progress', 'percent': pct, 'speed': spd, 'eta': eta}))
-            elif d['status'] == 'finished':
-                q.put(json.dumps({'type': 'processing'}))
-
-        def run():
-            try:
-                opts = build_ydl_opts(dtype, quality, job_dir, hook_fn)
-                with yt_dlp.YoutubeDL(opts) as ydl:
-                    ydl.download([url])
-                files = os.listdir(job_dir)
-                if files:
-                    result['filepath'] = os.path.join(job_dir, files[0])
-                    result['filename']  = files[0]
-                else:
-                    error_box.append('No output file found')
-            except Exception as e:
-                error_box.append(str(e))
-            finally:
-                q.put(None)  # sentinel
-
-        t = threading.Thread(target=run, daemon=True)
-        t.start()
-
+    def stream():
+        threading.Thread(target=work, daemon=True).start()
+        yield ": connected\n\n"
         while True:
             try:
-                item = q.get(timeout=300)
-            except Exception:
-                yield f'data: {json.dumps({"type":"error","message":"Timeout"})}\n\n'
-                break
-            if item is None:
-                break
-            yield f'data: {item}\n\n'
+                event = events.get(timeout=12)
+            except Empty:
+                yield ": waiting\n\n"
+                continue
+            if event is None:
+                return
+            yield f"data: {json.dumps(event)}\n\n"
 
-        t.join()
+    return Response(stream(), mimetype="text/event-stream",
+                    headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store"})
 
-        if error_box:
-            yield f'data: {json.dumps({"type":"error","message":error_box[0]})}\n\n'
-            return
 
-        fp = result.get('filepath')
-        fn = result.get('filename', 'download')
+@app.get("/file/<uuid:job>")
+def file(job):
+    folder = DOWNLOADS / str(job)
+    try:
+        path, name = json.loads((folder / "ready.json").read_text())
+        return send_file(folder / path, as_attachment=True, download_name=name)
+    except FileNotFoundError:
+        return jsonify(error="File expired or unavailable. Start a new download."), 404
 
-        if not fp or not os.path.exists(fp):
-            yield f'data: {json.dumps({"type":"error","message":"File not found after download"})}\n\n'
-            return
 
-        FILE_REGISTRY[job_id] = {'path': fp, 'name': fn}
-        delete_after_delay(fp, delay=300)
-
-        yield f'data: {json.dumps({"type":"done","filename":fn,"file_id":job_id})}\n\n'
-
-    return Response(
-        stream_with_context(generate()),
-        mimetype='text/event-stream',
-        headers={'X-Accel-Buffering': 'no', 'Cache-Control': 'no-cache'},
-    )
-
-# ══════════════════════════════════════════════════════════════════════════
-#  GET /file/<file_id>  — serve completed file with correct original name
-# ══════════════════════════════════════════════════════════════════════════
-@app.route('/file/<file_id>', methods=['GET'])
-def serve_file(file_id):
-    entry = FILE_REGISTRY.get(file_id)
-    if not entry:
-        return jsonify({'error': 'File not found or expired'}), 404
-
-    filepath = entry['path']
-    filename = entry['name']
-
-    if not os.path.exists(filepath):
-        return jsonify({'error': 'File has been deleted'}), 410
-
-    return send_file(filepath, as_attachment=True, download_name=filename)
-
-# ══════════════════════════════════════════════════════════════════════════
-if __name__ == '__main__':
-    print("✅  Backend running →  http://localhost:5000")
-    app.run(host='0.0.0.0', port=port, threaded=True)
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)), threaded=True)

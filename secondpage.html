@@ -160,7 +160,8 @@
   <script>
     // ── Config ─────────────────────────────────────────────────────────
     if (!sessionStorage.getItem('videoLink')) { window.location.href = 'index.html'; }
-    const BACKEND = 'https://all-video-downloader.onrender.com';
+    const BACKEND = location.hostname.endsWith('.github.io')
+      ? 'https://all-video-downloader.onrender.com' : '';
 
     const VIDEO_QUALITIES = [
       { label: '4320p (8K)',      value: '4320p' },
@@ -256,18 +257,21 @@
     // ── Load video info on page open ───────────────────────────────────
     const videoUrl = sessionStorage.getItem('videoLink') || '';
 
+    let downloadStarted = false;
     if (videoUrl) {
       showStatus('Fetching video info…');
       fetch(`${BACKEND}/info?url=${encodeURIComponent(videoUrl)}`)
         .then(r => r.json())
         .then(d => {
-          if (d.error) { showStatus('⚠️ ' + d.error, 'error'); return; }
-          hideStatus();
+          if (d.error) { if (!downloadStarted) showStatus('⚠️ ' + d.error, 'error'); return; }
+          if (!downloadStarted) hideStatus();
           videoTitle.textContent = d.title || 'Unknown';
           videoMeta.textContent  = [d.uploader, fmtDuration(d.duration)].filter(Boolean).join(' · ');
-          if (d.thumbnail) { videoThumb.src = d.thumbnail; videoInfo.classList.add('visible'); }
+          if (d.thumbnail) videoThumb.src = d.thumbnail;
+          else videoThumb.hidden = true;
+          videoInfo.classList.add('visible');
         })
-        .catch(() => showStatus('⚠️ Could not reach backend. Is it running?', 'error'));
+        .catch(() => !downloadStarted && showStatus('⚠️ Could not reach backend. Is it running?', 'error'));
     } else {
       showStatus('⚠️ No video URL found. Go back and paste a link.', 'error');
     }
@@ -301,7 +305,9 @@
       const quality = qualitySelect.value;
       if (!dtype) { showStatus('⚠️ Please select a download type.', 'error'); return; }
 
+      downloadStarted = true;
       downloadBtn.disabled = true;
+      radios.forEach(r => r.disabled = true);
       resetProgress();
       showStatus('Connecting to server…');
 
@@ -329,7 +335,7 @@
 
         outer: while (true) {
           const { done, value } = await reader.read();
-          if (done) break;
+          if (done) throw new Error('Connection closed before the download finished. Please retry.');
           buffer += decoder.decode(value, { stream: true });
 
           // SSE lines are separated by \n\n
@@ -380,14 +386,16 @@
         a.click();
         a.remove();
 
-        showStatus(`✅ Saved as: ${filename}`, 'success');
+        showStatus(`✅ Download ready: ${filename}`, 'success');
 
       } catch (e) {
-        showStatus('⚠️ Network error — is the backend running?', 'error');
+        showStatus('⚠️ ' + e.message, 'error');
+      } finally {
+        radios.forEach(r => r.disabled = false);
+        downloadBtn.disabled = false;
       }
 
-      downloadBtn.disabled = false;
-    });
+      });
   </script>
 
 </body>

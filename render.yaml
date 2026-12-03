@@ -3,8 +3,9 @@ services:
     name: all-video-downloader
     runtime: python
     plan: free
-    buildCommand: "./build.sh"
-    startCommand: "python app.py"
+    buildCommand: bash build.sh
+    startCommand: python -m gunicorn --bind 0.0.0.0:$PORT --workers 1 --threads 8 app:app
+    healthCheckPath: /
     envVars:
       - key: PYTHON_VERSION
-        value: "3.11.0"
+        value: "3.12.10"
