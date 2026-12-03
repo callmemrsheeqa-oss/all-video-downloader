@@ -127,6 +127,13 @@
         </div>
       </div>
 
+      <section id="providerOptions" hidden>
+        <p id="providerNote"></p>
+        <a id="providerLink" target="_blank" rel="noopener noreferrer"></a>
+        <p><label>Use a downloaded MP4 (up to 64 MB)
+          <input id="sourceCopy" type="file" accept="video/mp4,.mp4">
+        </label></p>
+      </section>
       <h2 class="step-title">Choose Download Type</h2>
 
       <div class="options">
@@ -257,6 +264,20 @@
     // ── Load video info on page open ───────────────────────────────────
     const videoUrl = sessionStorage.getItem('videoLink') || '';
 
+    const sourceCopy = $('sourceCopy');
+    if (videoUrl) {
+      const url = new URL(videoUrl);
+      const youtube = /(^|\.)(youtube\.com|youtu\.be)$/.test(url.hostname);
+      const vimeo = /(^|\.)vimeo\.com$/.test(url.hostname);
+      if ((youtube || vimeo) && ['https:', 'http:'].includes(url.protocol)) {
+        $('providerOptions').hidden = false;
+        $('providerLink').href = youtube ? 'https://studio.youtube.com/' : url.href;
+        $('providerLink').textContent = youtube ? 'Open YouTube Studio' : 'Open video on Vimeo';
+        $('providerNote').textContent = youtube
+          ? 'For your own upload, open Studio → Content → ⋮ → Download. You can convert the MP4 below.'
+          : 'If you have a direct Vimeo file link from the owner, paste it on the home page. Otherwise open Vimeo and choose Download if available, then select your MP4 below.';
+      }
+    }
     let downloadStarted = false;
     if (videoUrl) {
       showStatus('Fetching video info…');
@@ -312,6 +333,28 @@
       showStatus('Connecting to server…');
 
       try {
+        const copy = sourceCopy.files[0];
+        if (copy) {
+          if (copy.size > 64 * 1024 * 1024) throw new Error('Choose an MP4 under 64 MB.');
+          const form = new FormData();
+          form.append('file', copy);
+          form.append('dtype', dtype);
+          form.append('quality', quality);
+          showStatus('Uploading and converting your MP4…');
+          const response = await fetch(BACKEND + '/convert', {method: 'POST', body: form});
+          if (!response.ok) {
+            const problem = await response.json().catch(() => ({}));
+            throw new Error(problem.error || 'Conversion failed. Try a shorter MP4.');
+          }
+          const blobUrl = URL.createObjectURL(await response.blob());
+          const link = document.createElement('a');
+          link.href = blobUrl;
+          link.download = copy.name.replace(/\.mp4$/i, '') + (dtype === 'ao' ? '.mp3' : '.mp4');
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+          showStatus('Your converted file is ready.', 'success');
+          return;
+        }
         // POST the job — backend streams SSE back
         const resp = await fetch(`${BACKEND}/download`, {
           method: 'POST',

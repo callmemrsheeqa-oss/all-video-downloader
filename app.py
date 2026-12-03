@@ -9,6 +9,7 @@ import threading
 from urllib.parse import urlsplit
 import uuid
 
+from werkzeug.utils import secure_filename
 from flask import Flask, Response, abort, jsonify, request, send_file
 from flask_cors import CORS
 import imageio_ffmpeg
@@ -60,7 +61,7 @@ def options():
 def source_error(exc):
     message = str(exc)
     if "confirm you’re not a bot" in message or "only works when logged-in" in message:
-        return "This platform requires sign-in from the hosting server. Try another source or the sample video."
+        return "This platform requires sign-in from the hosting server. Use the official download options below."
     return message
 
 
@@ -117,6 +118,47 @@ def download_media(url, dtype, quality, folder, progress):
         raise ValueError("The source did not produce a media file.")
     title = yt_dlp.utils.sanitize_filename(video.get("title") or "download")[:150]
     return media.name, title + media.suffix
+
+
+@app.post("/convert")
+def convert_copy():
+    # Limit multipart data before Flask parses it.
+    request.max_content_length = 65 * 1024 * 1024
+    upload = request.files.get("file")
+    dtype = request.form.get("dtype", "")
+    quality = request.form.get("quality", "")
+    if not upload or quality not in QUALITIES.get(dtype, []):
+        return jsonify(error="Choose an MP4 file, download type and quality."), 400
+
+    with tempfile.TemporaryDirectory(dir=DOWNLOADS) as tmp:
+        source = Path(tmp) / "source.mp4"
+        upload.save(source)
+        suffix = ".mp3" if dtype == "ao" else ".mp4"
+        output = Path(tmp) / ("output" + suffix)
+        cmd = [FFMPEG, "-nostdin", "-loglevel", "error", "-protocol_whitelist", "file,pipe",
+               "-f", "mov", "-i", str(source), "-map_metadata", "-1", "-threads", "1"]
+        if dtype == "ao":
+            cmd += ["-map", "0:a:0", "-vn", "-c:a", "libmp3lame", "-b:a", quality + "k"]
+        else:
+            height = int(quality[:-1])
+            cmd += ["-map", "0:v:0", "-vf", f"scale=-2:trunc(min(ih\\,{height})/2)*2",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p"]
+            cmd += ["-an"] if dtype == "vo" else ["-map", "0:a:0?", "-c:a", "aac"]
+        try:
+            subprocess.run(cmd + ["-fs", "96M", str(output)], check=True, timeout=180)
+        except subprocess.TimeoutExpired:
+            return jsonify(error="This video took too long. Try a shorter clip."), 422
+        except subprocess.CalledProcessError:
+            return jsonify(error="Check that your MP4 contains the selected audio or video track."), 422
+        if output.stat().st_size >= 95 * 1024 * 1024:
+            return jsonify(error="Output is too large. Choose a smaller quality or shorter clip."), 422
+        filename = (secure_filename(Path(upload.filename or "video").stem) or "video") + suffix
+        # A separate temporary stream can outlive the job directory on Windows too.
+        handle = tempfile.TemporaryFile()
+        with output.open("rb") as media:
+            shutil.copyfileobj(media, handle)
+        handle.seek(0)
+        return send_file(handle, as_attachment=True, download_name=filename)
 
 
 @app.post("/download")
