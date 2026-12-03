@@ -25,6 +25,8 @@
       <button class="fetch-btn" id="okBtn">Press Ok</button>
     </div>
 
+    <button type="button" class="sample-link" id="sampleBtn">Try a sample video</button>
+
     <!-- Error message — shown only for invalid links -->
     <div class="error-msg" id="errorMsg">
       ⚠️ This is an invalid link. Please paste a correct one!
@@ -104,6 +106,11 @@
     const input    = document.getElementById('videoLink');
     const errorMsg = document.getElementById('errorMsg');
     const inputRow = document.getElementById('inputRow');
+
+    document.getElementById('sampleBtn').addEventListener('click', () => {
+      input.value = 'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4';
+      okBtn.click();
+    });
 
     function clearError() {
       errorMsg.classList.remove('visible');

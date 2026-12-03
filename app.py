@@ -11,6 +11,7 @@ import uuid
 
 from flask import Flask, Response, abort, jsonify, request, send_file
 from flask_cors import CORS
+import imageio_ffmpeg
 import yt_dlp
 
 app = Flask(__name__, static_folder=None)
@@ -20,7 +21,11 @@ PLATFORMS = json.loads((ROOT / "platforms.json").read_text())
 ASSETS = {"index.html", "secondpage.html", "index.css", "secondpage.css",
           "bgwallpaper.jpg", "platforms.json"}
 DOWNLOADS = Path(tempfile.mkdtemp(prefix="video-downloads-"))
-FFMPEG = shutil.which("ffmpeg") or str(ROOT / ".bin" / "ffmpeg")
+FFMPEG = shutil.which("ffmpeg")
+if not FFMPEG:
+    binary = DOWNLOADS / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg")
+    shutil.copy2(imageio_ffmpeg.get_ffmpeg_exe(), binary)
+    FFMPEG = str(binary)
 QUALITIES = {"av": "144p 240p 360p 480p 720p 1080p 1440p 2160p 4320p".split(),
              "ao": "48 64 96 128 192 256 320".split()}
 QUALITIES["vo"] = QUALITIES["av"]
@@ -52,6 +57,13 @@ def options():
             "js_runtimes": {"node": {}, "deno": {}}}
 
 
+def source_error(exc):
+    message = str(exc)
+    if "confirm you’re not a bot" in message or "only works when logged-in" in message:
+        return "This platform requires sign-in from the hosting server. Try another source or the sample video."
+    return message
+
+
 def single_video(info):
     if not info or info.get("_type") in ("playlist", "multi_video"):
         raise ValueError("Paste a link to one video.")
@@ -71,7 +83,7 @@ def info():
         return jsonify({key: video.get(key) for key in
                         ("title", "thumbnail", "duration", "uploader")})
     except Exception as exc:
-        return jsonify(error=str(exc)), 400
+        return jsonify(error=source_error(exc)), 400
 
 
 def download_media(url, dtype, quality, folder, progress):
@@ -141,7 +153,7 @@ def download():
             events.put(dict(type="done", filename=name, file_id=str(job)))
         except Exception as exc:
             shutil.rmtree(folder, ignore_errors=True)
-            events.put(dict(type="error", message=str(exc)))
+            events.put(dict(type="error", message=source_error(exc)))
         finally:
             events.put(None)
 

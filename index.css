@@ -224,3 +224,13 @@ body {
     height: 28px;
   }
 }
+
+.sample-link {
+  background: transparent;
+  border: 0;
+  padding: 8px 0;
+  color: #1a56db;
+  cursor: pointer;
+  font: inherit;
+  text-decoration: underline;
+}
