@@ -2,7 +2,7 @@
 
 Paste a public video link, choose video with audio, silent video, or MP3, and select a quality. Video quality is a maximum resolution and depends on the formats the site offers. Files are available for five minutes after processing.
 
-Zoom cloud recording links open on Zoom, where viewers can save the original when the host enables downloads. To convert it, select the downloaded MP4 (up to 64 MB) on the options page.
+Paste a Zoom recording URL and click Download. Direct Zoom download links open immediately. For share or play links the server looks for a download link offered by Zoom. If one is unavailable, the page shows a recording-access link.
 
 ## Run locally
 

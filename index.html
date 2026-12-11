@@ -118,7 +118,10 @@
       inputRow.classList.remove('error-border');
     }
 
-    input.addEventListener('input', clearError);
+    input.addEventListener('input', () => {
+      clearError();
+      okBtn.textContent = zoomRecordingUrl(input.value.trim()) ? 'Download' : 'Press Ok';
+    });
 
     okBtn.addEventListener('click', async function () {
       const val = input.value.trim();
@@ -127,6 +130,42 @@
         // Empty — just shake gently
         inputRow.classList.add('shake');
         inputRow.addEventListener('animationend', () => inputRow.classList.remove('shake'), { once: true });
+        return;
+      }
+
+      const zoom = zoomRecordingUrl(val);
+      if (zoom) {
+        if (/^\/rec(?:ording)?\/download\//.test(zoom.pathname)) {
+          window.location.assign(zoom.href);
+          return;
+        }
+        okBtn.disabled = true;
+        okBtn.textContent = 'Checking Zoom…';
+        clearError();
+        try {
+          const backend = location.hostname.endsWith('.github.io') ? 'https://all-video-downloader-4a0g.onrender.com' : '';
+          const response = await fetch(backend + '/zoom-download', {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({url: zoom.href})
+          });
+          const result = await response.json();
+          const target = zoomRecordingUrl(result.url);
+          if (!response.ok || !target || !/^\/rec(?:ording)?\/download\//.test(target.pathname)) {
+            throw new Error(result.error || 'Zoom did not provide a direct download.');
+          }
+          window.location.assign(target.href);
+        } catch (error) {
+          errorMsg.textContent = error.message + ' ';
+          const link = document.createElement('a');
+          link.href = zoom.href;
+          link.textContent = 'Check recording access on Zoom';
+          link.rel = 'noreferrer';
+          errorMsg.appendChild(link);
+          errorMsg.classList.add('visible');
+        } finally {
+          okBtn.disabled = false;
+          okBtn.textContent = zoomRecordingUrl(input.value.trim()) ? 'Download' : 'Press Ok';
+        }
         return;
       }
 

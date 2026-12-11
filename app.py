@@ -1,12 +1,14 @@
 import json
+from html.parser import HTMLParser
 import os
+import re
 from pathlib import Path
 from queue import Empty, Queue
 import shutil
 import subprocess
 import tempfile
 import threading
-from urllib.parse import urlsplit
+from urllib.parse import quote, urljoin, urlsplit
 import uuid
 
 from werkzeug.utils import secure_filename
@@ -14,6 +16,7 @@ from flask import Flask, Response, abort, jsonify, request, send_file
 from flask_cors import CORS
 import imageio_ffmpeg
 import yt_dlp
+from yt_dlp.extractor.zoom import ZoomIE
 
 app = Flask(__name__, static_folder=None)
 CORS(app, origins=["https://callmemrsheeqa-oss.github.io"])
@@ -63,6 +66,78 @@ def source_error(exc):
     if "confirm you’re not a bot" in message or "only works when logged-in" in message:
         return "This platform requires sign-in from the hosting server. Use the official download options below."
     return message
+
+
+def zoom_url(value, kinds):
+    if not isinstance(value, str):
+        return False
+    try:
+        parts = urlsplit(value)
+        return (parts.scheme == "https" and parts.port in (None, 443)
+                and parts.username is None
+                and re.fullmatch(r"(?:[a-z0-9-]+\.)*zoom\.(?:us|com)", parts.hostname or "")
+                and re.fullmatch(r"/rec(?:ording)?/(?:" + kinds + r")/[\w.~/-]+", parts.path))
+    except ValueError:
+        return False
+
+
+class DownloadLinks(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.links = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            href = dict(attrs).get("href")
+            if href:
+                self.links.append(href)
+
+
+def zoom_download_link(url, extractor):
+    for _ in range(2):
+        webpage = extractor._download_webpage(url, None)
+        links = DownloadLinks()
+        links.feed(webpage)
+        for href in links.links:
+            target = urljoin(url, href)
+            if zoom_url(target, "download"):
+                return target
+        data = extractor._get_page_data(webpage, None)
+        if not isinstance(data, dict):
+            break
+        if data.get("fileId"):
+            endpoint = "/nws/recording/1.0/play/info/" + quote(str(data["fileId"]), safe="")
+            result = extractor._download_json(urljoin(url, endpoint), None).get("result") or {}
+            record = result.get("recording") or {}
+            for href in (result.get("downloadUrl"), record.get("downloadUrl")):
+                if isinstance(href, str) and zoom_url(urljoin(url, href), "download"):
+                    return urljoin(url, href)
+            break
+        if not data.get("meetingId"):
+            break
+        endpoint = "/nws/recording/1.0/play/share-info/" + quote(str(data["meetingId"]), safe="")
+        result = extractor._download_json(urljoin(url, endpoint), None).get("result") or {}
+        redirect = urljoin(url, result.get("redirectUrl") or "")
+        if not zoom_url(redirect, "play"):
+            break
+        url = redirect
+    return None
+
+
+@app.post("/zoom-download")
+def zoom_download():
+    data = request.get_json(silent=True)
+    url = data.get("url") if isinstance(data, dict) else None
+    if not zoom_url(url, "share|play"):
+        return jsonify(error="Enter a Zoom recording share or play link."), 400
+    try:
+        with yt_dlp.YoutubeDL(options()) as ydl:
+            target = zoom_download_link(url, ZoomIE(ydl))
+    except yt_dlp.utils.YoutubeDLError:
+        target = None
+    if not target:
+        return jsonify(error="Zoom did not provide a direct download. Sign-in, a passcode or host permission may be required."), 422
+    return jsonify(url=target), 200, {"Cache-Control": "no-store"}
 
 
 def single_video(info):
