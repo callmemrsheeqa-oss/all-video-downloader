@@ -2,6 +2,8 @@
 
 Paste a public video link, choose video with audio, silent video, or MP3, and select a quality. Video quality is a maximum resolution and depends on the formats the site offers. Files are available for five minutes after processing.
 
+Zoom cloud recording links open on Zoom, where viewers can save the original when the host enables downloads. To convert it, select the downloaded MP4 (up to 64 MB) on the options page.
+
 ## Run locally
 
 Install Python 3.12, FFmpeg (on PATH), and Node.js 22 or newer for YouTube extraction. From the repository directory run:

@@ -20,7 +20,7 @@ CORS(app, origins=["https://callmemrsheeqa-oss.github.io"])
 ROOT = Path(__file__).resolve().parent
 PLATFORMS = json.loads((ROOT / "platforms.json").read_text())
 ASSETS = {"index.html", "secondpage.html", "index.css", "secondpage.css",
-          "bgwallpaper.jpg", "platforms.json"}
+          "bgwallpaper.jpg", "platforms.json", "zoom-recording.js"}
 DOWNLOADS = Path(tempfile.mkdtemp(prefix="video-downloads-"))
 FFMPEG = shutil.which("ffmpeg")
 if not FFMPEG:

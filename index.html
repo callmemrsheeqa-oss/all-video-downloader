@@ -80,6 +80,7 @@
     </div>
   </div>
 
+  <script src="zoom-recording.js"></script>
   <script>
     // ─────────────────────────────────────────────────────────────────
     //  SUPPORTED DOMAINS  (yt-dlp compatible — add more here any time)
@@ -99,7 +100,7 @@
       if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
 
       const host = url.hostname.replace(/^www\./, '').toLowerCase();
-      return domains.some(d => host === d || host.endsWith('.' + d));
+      return Boolean(zoomRecordingUrl(raw)) || domains.some(d => host === d || host.endsWith('.' + d));
     }
 
     const okBtn    = document.getElementById('okBtn');

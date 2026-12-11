@@ -164,6 +164,7 @@
     </div>
   </div>
 
+  <script src="zoom-recording.js"></script>
   <script>
     // ── Config ─────────────────────────────────────────────────────────
     if (!sessionStorage.getItem('videoLink')) { window.location.href = 'index.html'; }
@@ -265,7 +266,14 @@
     const videoUrl = sessionStorage.getItem('videoLink') || '';
 
     const sourceCopy = $('sourceCopy');
-    if (videoUrl) {
+    const zoom = zoomRecordingUrl(videoUrl);
+    if (zoom) {
+      $('providerOptions').hidden = false;
+      $('providerLink').href = zoom.href;
+      $('providerLink').textContent = 'Open recording on Zoom';
+      $('providerNote').textContent = 'Open the recording and choose Download on Zoom. If prompted, enter the passcode or sign in there. If Download is missing, ask the host to enable it or share the MP4.';
+      document.querySelector('.step-title').textContent = 'Optional: convert your downloaded MP4';
+    } else if (videoUrl) {
       const url = new URL(videoUrl);
       const youtube = /(^|\.)(youtube\.com|youtu\.be)$/.test(url.hostname);
       const vimeo = /(^|\.)vimeo\.com$/.test(url.hostname);
@@ -279,7 +287,7 @@
       }
     }
     let downloadStarted = false;
-    if (videoUrl) {
+    if (videoUrl && !zoom) {
       showStatus('Fetching video info…');
       fetch(`${BACKEND}/info?url=${encodeURIComponent(videoUrl)}`)
         .then(r => r.json())
@@ -293,7 +301,7 @@
           videoInfo.classList.add('visible');
         })
         .catch(() => !downloadStarted && showStatus('⚠️ Could not reach backend. Is it running?', 'error'));
-    } else {
+    } else if (!videoUrl) {
       showStatus('⚠️ No video URL found. Go back and paste a link.', 'error');
     }
 
@@ -301,7 +309,7 @@
     radios.forEach(r => r.addEventListener('change', function () {
       const val = this.value;
       qualitySection.style.display = 'block';
-      downloadBtn.disabled = false;
+      downloadBtn.disabled = Boolean(zoom && !sourceCopy.files.length);
       if (val === 'ao') {
         qualityLabel.textContent = 'Audio Quality';
         populateSelect(AUDIO_QUALITIES);
@@ -313,10 +321,15 @@
           ? 'Start Downloading (Video Only)'
           : 'Start Downloading (Video + Audio)';
       }
+      if (zoom) downloadBtn.textContent = 'Convert selected MP4';
       qualitySection.classList.remove('fade-in');
       void qualitySection.offsetWidth;
       qualitySection.classList.add('fade-in');
     }));
+
+    sourceCopy.addEventListener('change', () => {
+      if (zoom) downloadBtn.disabled = !sourceCopy.files.length || !document.querySelector('input[name="dtype"]:checked');
+    });
 
     // ── Download ───────────────────────────────────────────────────────
     downloadBtn.addEventListener('click', async function () {
@@ -355,6 +368,7 @@
           showStatus('Your converted file is ready.', 'success');
           return;
         }
+        if (zoom) throw new Error('Select your downloaded Zoom MP4 first.');
         // POST the job — backend streams SSE back
         const resp = await fetch(`${BACKEND}/download`, {
           method: 'POST',
