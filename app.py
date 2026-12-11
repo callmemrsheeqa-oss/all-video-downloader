@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
-from urllib.parse import quote, urljoin, urlsplit
+from urllib.parse import parse_qs, quote, urljoin, urlsplit
 import uuid
 
 from werkzeug.utils import secure_filename
@@ -93,33 +93,62 @@ class DownloadLinks(HTMLParser):
                 self.links.append(href)
 
 
+def offered_zoom_download(base, metadata):
+    """Prefer an explicitly offered video file in Zoom recording metadata."""
+    if not isinstance(metadata, dict):
+        return None
+    files = metadata.get("recording_files") or metadata.get("recordingFiles") or []
+    candidates = [metadata]
+    recording = metadata.get("recording")
+    if isinstance(recording, dict):
+        candidates.append(recording)
+    if isinstance(files, list):
+        candidates.extend(item for item in files if isinstance(item, dict)
+                          and str(item.get("file_type") or item.get("fileType")).lower() == "mp4")
+    for item in candidates:
+        href = item.get("download_url") or item.get("downloadUrl")
+        if isinstance(href, str):
+            target = urljoin(base, href)
+            if zoom_url(target, "download|webhook_download"):
+                return target
+    return None
+
+
 def zoom_download_link(url, extractor):
+    from_share = False
     for _ in range(2):
         webpage = extractor._download_webpage(url, None)
         links = DownloadLinks()
         links.feed(webpage)
         for href in links.links:
             target = urljoin(url, href)
-            if zoom_url(target, "download"):
+            if zoom_url(target, "download|webhook_download"):
                 return target
         data = extractor._get_page_data(webpage, None)
         if not isinstance(data, dict):
             break
+        offered = offered_zoom_download(url, data)
+        if offered:
+            return offered
         if data.get("fileId"):
             endpoint = "/nws/recording/1.0/play/info/" + quote(str(data["fileId"]), safe="")
-            result = extractor._download_json(urljoin(url, endpoint), None).get("result") or {}
-            record = result.get("recording") or {}
-            for href in (result.get("downloadUrl"), record.get("downloadUrl")):
-                if isinstance(href, str) and zoom_url(urljoin(url, href), "download"):
-                    return urljoin(url, href)
-            break
+            params = parse_qs(urlsplit(url).query)
+            query = {key: params[key][-1] for key in ("startTime", "continueMode") if key in params}
+            if from_share:
+                query["continueMode"] = "true"
+            response = extractor._download_json(urljoin(url, endpoint), None, query=query)
+            return offered_zoom_download(url, response.get("result"))
         if not data.get("meetingId"):
             break
         endpoint = "/nws/recording/1.0/play/share-info/" + quote(str(data["meetingId"]), safe="")
         result = extractor._download_json(urljoin(url, endpoint), None).get("result") or {}
+        offered = offered_zoom_download(url, result)
+        if offered:
+            return offered
         redirect = urljoin(url, result.get("redirectUrl") or "")
         if not zoom_url(redirect, "play"):
             break
+        from_share = True
         url = redirect
     return None
 
@@ -134,9 +163,9 @@ def zoom_download():
         with yt_dlp.YoutubeDL(options()) as ydl:
             target = zoom_download_link(url, ZoomIE(ydl))
     except yt_dlp.utils.YoutubeDLError:
-        target = None
+        return jsonify(error="The server could not read the Zoom recording page. Check the link or retry."), 502
     if not target:
-        return jsonify(error="Zoom did not provide a direct download. Sign-in, a passcode or host permission may be required."), 422
+        return jsonify(error="No downloadable recording file was listed for this link. Check whether Zoom shows a Download button."), 422
     return jsonify(url=target), 200, {"Cache-Control": "no-store"}
 
 

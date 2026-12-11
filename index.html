@@ -135,7 +135,7 @@
 
       const zoom = zoomRecordingUrl(val);
       if (zoom) {
-        if (/^\/rec(?:ording)?\/download\//.test(zoom.pathname)) {
+        if (isZoomDownload(zoom)) {
           window.location.assign(zoom.href);
           return;
         }
@@ -150,7 +150,7 @@
           });
           const result = await response.json();
           const target = zoomRecordingUrl(result.url);
-          if (!response.ok || !target || !/^\/rec(?:ording)?\/download\//.test(target.pathname)) {
+          if (!response.ok || !target || !isZoomDownload(target)) {
             throw new Error(result.error || 'Zoom did not provide a direct download.');
           }
           window.location.assign(target.href);
