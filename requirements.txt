@@ -1,5 +1,5 @@
 Flask
 flask-cors
-yt-dlp[default]>=2026.12.12
+yt-dlp[default]
 imageio-ffmpeg
 gunicorn
