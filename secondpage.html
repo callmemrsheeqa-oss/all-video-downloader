@@ -129,6 +129,12 @@
 
       <section id="providerOptions" hidden>
         <p id="providerNote"></p>
+        <details id="localHelp" hidden style="margin:12px 0;line-height:1.5">
+          <summary style="cursor:pointer;font-weight:700">Run on your Windows PC</summary>
+          <p>For videos you have permission to save. Install Python 3.12 and Node.js 24 first.</p>
+          <a href="https://github.com/callmemrsheeqa-oss/all-video-downloader/archive/refs/heads/main.zip">Download Windows project (.zip)</a>
+          <p>Extract the ZIP, open Start-Downloader.cmd and paste the video link in the local window. Keep the terminal open. YouTube access restrictions still apply.</p>
+        </details>
         <a id="providerLink" target="_blank" rel="noopener noreferrer"></a>
         <p><label>Use a downloaded MP4 (up to 64 MB)
           <input id="sourceCopy" type="file" accept="video/mp4,.mp4">
@@ -279,6 +285,7 @@
       const vimeo = /(^|\.)vimeo\.com$/.test(url.hostname);
       if ((youtube || vimeo) && ['https:', 'http:'].includes(url.protocol)) {
         $('providerOptions').hidden = false;
+        $('localHelp').hidden = !youtube || ['localhost', '127.0.0.1'].includes(location.hostname);
         $('providerLink').href = youtube ? 'https://studio.youtube.com/' : url.href;
         $('providerLink').textContent = youtube ? 'Open YouTube Studio' : 'Open video on Vimeo';
         $('providerNote').textContent = youtube
@@ -321,14 +328,18 @@
           ? 'Start Downloading (Video Only)'
           : 'Start Downloading (Video + Audio)';
       }
-      if (zoom) downloadBtn.textContent = 'Convert selected MP4';
+      if (zoom || sourceCopy.files.length) downloadBtn.textContent = 'Convert selected MP4';
       qualitySection.classList.remove('fade-in');
       void qualitySection.offsetWidth;
       qualitySection.classList.add('fade-in');
     }));
 
     sourceCopy.addEventListener('change', () => {
-      if (zoom) downloadBtn.disabled = !sourceCopy.files.length || !document.querySelector('input[name="dtype"]:checked');
+      const selected = document.querySelector('input[name="dtype"]:checked');
+      if (selected) {
+        downloadBtn.disabled = zoom && !sourceCopy.files.length;
+        downloadBtn.textContent = sourceCopy.files.length || zoom ? 'Convert selected MP4' : 'Start Downloading';
+      }
     });
 
     // ── Download ───────────────────────────────────────────────────────
@@ -341,6 +352,7 @@
 
       downloadStarted = true;
       downloadBtn.disabled = true;
+      sourceCopy.disabled = true;
       radios.forEach(r => r.disabled = true);
       resetProgress();
       showStatus('Connecting to server…');
@@ -448,6 +460,7 @@
       } catch (e) {
         showStatus('⚠️ ' + e.message, 'error');
       } finally {
+        sourceCopy.disabled = false;
         radios.forEach(r => r.disabled = false);
         downloadBtn.disabled = false;
       }

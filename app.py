@@ -1,4 +1,8 @@
 import json
+import time
+from functools import lru_cache
+from urllib.request import urlopen
+from urllib.parse import urlencode
 from html.parser import HTMLParser
 import os
 import re
@@ -59,6 +63,114 @@ def options():
             "socket_timeout": 25, "playlistend": 1,
             "ffmpeg_location": FFMPEG,
             "js_runtimes": {"node": {}, "deno": {}}}
+
+
+def youtube_url(url):
+    host = urlsplit(url).hostname or ""
+    return any(host == d or host.endswith("." + d) for d in ("youtube.com", "youtu.be"))
+
+
+def youtube_id(url):
+    parts = urlsplit(url)
+    path = parts.path.strip("/").split("/")
+    if parts.hostname == "youtu.be":
+        key = path[0]
+    elif len(path) == 2 and path[0] in {"shorts", "embed", "live", "v"}:
+        key = path[1]
+    else:
+        key = parse_qs(parts.query).get("v", [""])[0]
+    return key if re.fullmatch(r"[a-zA-Z0-9_-]{11}", key) else None
+
+
+@lru_cache(maxsize=256)
+def youtube_preview(key, time_bucket):
+    # Public metadata only. Never send the user's query string or a private token.
+    target = "https://www.youtube.com/watch?v=" + key
+    endpoint = "https://www.youtube.com/oembed?" + urlencode({"url": target, "format": "json"})
+    with urlopen(endpoint, timeout=5) as response:
+        data = json.load(response)
+    return dict(title=data["title"], uploader=data.get("author_name"),
+                thumbnail=data.get("thumbnail_url"), duration=None)
+
+
+yt_lock = threading.Lock()
+yt_pause_until = 0
+
+
+def pause_youtube():
+    global yt_pause_until
+    with yt_lock:
+        yt_pause_until = time.monotonic() + 120
+
+
+class ExtractionLog:
+    """Correlate failures without recording source URLs, headers or cookies."""
+    def __init__(self, operation):
+        self.ref = uuid.uuid4().hex[:12]
+        self.operation = operation
+        self.stage = "extract"
+        self.failures = []
+        self.youtube = False
+
+    def debug(self, message):
+        text = str(message).lower()
+        if "[youtube]" in text:
+            self.youtube = True
+        if "downloading" in text:
+            for key, stage in (("player api", "player-api"), ("webpage", "webpage"),
+                               ("client config", "config"), ("m3u8", "manifest"),
+                               ("initial data", "initial-data"), ("player", "player-js")):
+                if key in text:
+                    self.stage = stage
+                    break
+        if "[download]" in text:
+            self.stage = "media"
+
+    def warning(self, message):
+        text = str(message).lower()
+        http = re.search(r"http (?:error )?([0-9]{3})(?![0-9])", text)
+        if http:
+            reason = "HTTP-" + http.group(1)
+        else:
+            reason = next((label for key, label in (
+                ("certificate_verify_failed", "TLS-certificate"),
+                ("timed out", "timeout"), ("timeout", "timeout"),
+                ("name resolution", "DNS"), ("connection reset", "reset"),
+                ("remote end closed", "disconnect"), ("not a bot", "sign-in"),
+                ("javascript runtime", "JS-runtime"), ("challenge solving", "JS-challenge"),
+                ("failed to extract any player response", "no-player-response"),
+                ("invalid json", "invalid-JSON")) if key in text), "unknown")
+        if "unable to download video data" in text:
+            self.stage = "media"
+        event = self.stage + "/" + reason
+        if event not in self.failures:
+            self.failures.append(event)
+
+    error = warning
+
+    def public_error(self, exc):
+        self.warning(exc)
+        app.logger.warning("ref=%s operation=%s youtube=%s yt-dlp=%s node=%s deno=%s events=%s",
+                           self.ref, self.operation, self.youtube, yt_dlp.version.__version__,
+                           bool(shutil.which("node")), bool(shutil.which("deno")),
+                           ",".join(self.failures))
+        if not self.youtube and "[youtube]" not in str(exc).lower():
+            return source_error(exc)
+        if isinstance(exc, ValueError) and str(exc) in (
+                "Paste a link to one video.", "Choose a finished video instead of a live stream."):
+            return str(exc)
+        if any(e.endswith("/HTTP-429") for e in self.failures):
+            pause_youtube()
+            detail = "YouTube rate-limited this server (429). Wait at least two minutes or use your own MP4."
+        elif any(e.endswith("/HTTP-403") for e in self.failures):
+            detail = "YouTube refused access (403). Use an authorized download or your own MP4."
+        elif "Failed to extract any player response" in str(exc):
+            detail = "YouTube player information was unavailable."
+        elif "unable to download video data" in str(exc).lower():
+            detail = "The media transfer failed."
+        else:
+            detail = "YouTube processing failed."
+        return f"{detail} Reference {self.ref}"
 
 
 def source_error(exc):
@@ -181,18 +293,34 @@ def info():
     url = request.args.get("url", "").strip()
     if not supported(url):
         return jsonify(error="Enter a video URL from a supported site."), 400
+    if youtube_url(url):
+        key = youtube_id(url)
+        if not key:
+            return jsonify(error="Paste a link to one YouTube video."), 400
+        try:
+            return jsonify(youtube_preview(key, int(time.monotonic() // 900)))
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            app.logger.warning("YouTube preview unavailable status=%s", getattr(exc, "code", "unknown"))
+            return jsonify(title="YouTube • " + key, thumbnail="https://i.ytimg.com/vi/" + key + "/hqdefault.jpg",
+                           uploader="Preview unavailable", duration=None, preview_only=True)
+    log = ExtractionLog("info")
     try:
-        with yt_dlp.YoutubeDL(options()) as ydl:
+        with yt_dlp.YoutubeDL(dict(options(), logger=log)) as ydl:
             video = ydl.extract_info(url, download=False)
             single_video(video)
         return jsonify({key: video.get(key) for key in
                         ("title", "thumbnail", "duration", "uploader")})
     except Exception as exc:
-        return jsonify(error=source_error(exc)), 400
+        return jsonify(error=log.public_error(exc)), 400
 
 
-def download_media(url, dtype, quality, folder, progress):
+def download_media(url, dtype, quality, folder, progress, log=None):
     opts = options()
+    if youtube_url(url):
+        opts.update(extractor_retries=0, retries=1, fragment_retries=1)
+    if log is not None:
+        log.youtube = youtube_url(url)
+        opts["logger"] = log
     opts.update(outtmpl=str(folder / "media.%(ext)s"), progress_hooks=[progress])
     if dtype == "ao":
         opts.update(format="bestaudio/best", postprocessors=[{
@@ -277,6 +405,11 @@ def download():
     if not isinstance(dtype, str) or quality not in QUALITIES.get(dtype, []):
         return jsonify(error="Choose a valid download type and quality."), 400
 
+    if youtube_url(url.strip()):
+        with yt_lock:
+            remaining = int(yt_pause_until - time.monotonic()) + 1
+        if remaining > 0:
+            return jsonify(error=f"YouTube rate-limited this server. Retry in {remaining}s or use your own MP4."), 429, {"Retry-After": str(remaining)}
     job = uuid.uuid4()
     folder = DOWNLOADS / str(job)
     folder.mkdir()
@@ -290,8 +423,9 @@ def download():
             events.put(dict(type="processing"))
 
     def work():
+        log = ExtractionLog("download")
         try:
-            path, name = download_media(url.strip(), dtype, quality, folder, progress)
+            path, name = download_media(url.strip(), dtype, quality, folder, progress, log)
             (folder / "ready.json").write_text(json.dumps([path, name]))
             timer = threading.Timer(300, shutil.rmtree, args=(folder, True))
             timer.daemon = True
@@ -299,7 +433,7 @@ def download():
             events.put(dict(type="done", filename=name, file_id=str(job)))
         except Exception as exc:
             shutil.rmtree(folder, ignore_errors=True)
-            events.put(dict(type="error", message=source_error(exc)))
+            events.put(dict(type="error", message=log.public_error(exc)))
         finally:
             events.put(None)
 
